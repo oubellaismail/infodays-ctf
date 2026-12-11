@@ -35,40 +35,42 @@ This repository contains **everything** needed to run a large-scale CTF competit
 
 ## Architecture
 
+> The editable diagram source is at [`docs/architecture.drawio`](docs/architecture.drawio) — open it in [draw.io](https://app.diagrams.net/) or any compatible editor.
+
 ```
-                        ┌──────────────────────────────────────────┐
-                        │           DigitalOcean Cloud             │
-                        │                                          │
-     Internet           │   ┌──── DOKS Cluster (3-5 nodes) ────┐  │
-        │                │   │                                    │  │
-        ▼                │   │  ┌─────────┐    ┌──────────────┐  │  │
-   Load Balancer ────────┼──▶│  │  nginx   │───▶│   CTFd (x5)  │  │  │
-        │                │   │  │ ingress  │    │  + plugin    │  │  │
-        │                │   │  └─────────┘    └──────┬───────┘  │  │
-        │                │   │                         │          │  │
-        │                │   │                         ▼          │  │
-        │                │   │  ┌──────────────────────────────┐  │  │
-        │                │   │  │      Controller API (x8)     │  │  │
-        │                │   │  │  activate / deactivate / status│  │  │
-        │                │   │  └──────────────┬───────────────┘  │  │
-        │                │   │                  │                  │  │
-   NodePort (direct) ───┼──▶│  ┌───────────────▼──────────────┐  │  │
-                        │   │  │    Challenge Pods (per-team)  │  │  │
-                        │   │  │  web │ pwn │ crypto │ misc │… │  │  │
-                        │   │  └──────────────────────────────┘  │  │
-                        │   │                                    │  │
-                        │   │  ┌──────────┐ ┌───────┐ ┌───────┐ │  │
-                        │   │  │ MySQL    │ │ProxySQL│ │ Redis │ │  │
-                        │   │  │ primary+ │◀┤ r/w   │ │(AOF)  │ │  │
-                        │   │  │ replica  │ │ split  │ └───────┘ │  │
-                        │   │  └──────────┘ └───────┘            │  │
-                        │   └────────────────────────────────────┘  │
-                        │                                          │
-                        │   ┌────────────┐  ┌────────────────────┐ │
-                        │   │    DOCR     │  │ Spaces (TF state)  │ │
-                        │   │  (images)   │  │                    │ │
-                        │   └────────────┘  └────────────────────┘ │
-                        └──────────────────────────────────────────┘
+                      ┌──────────────────────────────────────────────────┐
+                      │              DigitalOcean Cloud                  │
+                      │                                                  │
+   Internet           │   ┌─────── DOKS Cluster (3-5 nodes) ─────────┐  │
+      │               │   │                                           │  │   ┌──────────────┐
+      │  HTTPS        │   │  ┌─────────┐   ┌──────────┐              │  │   │     DOCR      │
+      ├──────────────▶│   │  │  nginx   │──▶│ CTFd x5  │              │  │   │  (Container   │
+      │               │   │  │ Ingress  │   │ +Plugin  │              │  │   │   Registry)   │
+      │               │   │  └─────────┘   └────┬─────┘              │  │   ├──────────────┤
+      │               │   │                      │ proxy              │  │   │    Spaces     │
+      │               │   │          ┌───────────┼───────────┐        │  │   │  (TF State)   │
+      │               │   │          │           ▼           │        │  │   ├──────────────┤
+      │               │   │          │  Controller API x8    │        │  │   │   DO DNS      │
+      │               │   │          │  (FastAPI) + Daemon   │        │  │   │ infodays.net  │
+      │               │   │          └───────────┬───────────┘        │  │   ├──────────────┤
+      │               │   │                      │ scale 0↔1          │  │   │  Terraform    │
+      │               │   │  ┌───────────────────▼───────────────┐    │  │   │  IaC Provider │
+      │  NodePort     │   │  │   challenges namespace (isolated) │    │  │   └──────────────┘
+      └──────────────▶│   │  │  ┌─────┐ ┌─────┐ ┌──────┐ ┌────┐│    │  │
+                      │   │  │  │ Web │ │ Pwn │ │Crypto│ │Misc││    │  │
+                      │   │  │  │:8080│ │:1337│ │:8080 │ │:4444│    │  │
+                      │   │  │  └─────┘ └─────┘ └──────┘ └────┘│    │  │
+                      │   │  │  🛡 Default-Deny Network Policies │    │  │
+                      │   │  └───────────────────────────────────┘    │  │
+                      │   │                                           │  │
+                      │   │  ProxySQL ──▶ MySQL 8 (Primary+Replica)  │  │
+                      │   │  (R/W split)   Redis 7 (AOF)             │  │
+                      │   │                                           │  │
+                      │   │  ┌─ monitoring ─────────────────────────┐ │  │
+                      │   │  │ Alloy · Loki · Events · Hubble      │ │  │
+                      │   │  └──────────────────────────────────────┘ │  │
+                      │   └───────────────────────────────────────────┘  │
+                      └──────────────────────────────────────────────────┘
 ```
 
 ### Key Components
@@ -185,37 +187,6 @@ bash scripts/deploy-all-challenges.sh
 ```
 
 </details>
-
-## Project Structure
-
-```
-infodays-ctf/
-├── infra/
-│   ├── spaces-bootstrap/        # One-time S3-compatible state bucket
-│   ├── terraform/               # Main IaC (cluster, registry, ingress, DNS, certs)
-│   └── tests/                   # Infrastructure validation scripts
-├── controller/                  # Challenge orchestration (FastAPI + daemon)
-│   ├── api.py                   # /activate, /deactivate, /status, /health
-│   ├── bulk_spawn.py            # Pre-create all team×challenge resources
-│   ├── daemon.py                # Auto-expire running instances
-│   ├── flag.py                  # HMAC flag derivation
-│   └── import_flags.py          # Push per-team flags to CTFd
-├── ctfd-plugin/                 # Custom CTFd plugin
-│   ├── __init__.py              # Flask Blueprint (1350 LOC)
-│   └── assets/                  # JS, CSS, logos, background video
-├── challenges/
-│   ├── base-images/             # Dockerfiles: web, pwn, misc, crypto, forensics, ...
-│   └── manifests/               # YAML challenge definitions (26 challenges)
-├── k8s/                         # Kubernetes manifests
-│   ├── ctfd/                    # CTFd stack (MySQL, Redis, ProxySQL, ingress)
-│   ├── controller/              # Controller deployments + RBAC
-│   ├── monitoring/              # Grafana Alloy, Loki, event exporter
-│   ├── network-policies/        # Default-deny + allowlists
-│   └── rbac/                    # Least-privilege roles
-├── scripts/                     # Automation (deploy, backup, import, teardown)
-├── tests/                       # Unit, integration, load, network isolation
-└── docs/                        # Runbook, checklist, disaster recovery
-```
 
 ## Security
 
