@@ -35,43 +35,13 @@ This repository contains **everything** needed to run a large-scale CTF competit
 
 ## Architecture
 
-> The editable diagram source is at [`docs/architecture.drawio`](docs/architecture.drawio) — open it in [draw.io](https://app.diagrams.net/) or any compatible editor.
+<p align="center">
+  <img src="docs/architecture.png" alt="Platform Architecture" width="100%">
+</p>
 
-```
-                      ┌──────────────────────────────────────────────────┐
-                      │              DigitalOcean Cloud                  │
-                      │                                                  │
-   Internet           │   ┌─────── DOKS Cluster (3-5 nodes) ─────────┐  │
-      │               │   │                                           │  │   ┌──────────────┐
-      │  HTTPS        │   │  ┌─────────┐   ┌──────────┐              │  │   │     DOCR      │
-      ├──────────────▶│   │  │  nginx   │──▶│ CTFd x5  │              │  │   │  (Container   │
-      │               │   │  │ Ingress  │   │ +Plugin  │              │  │   │   Registry)   │
-      │               │   │  └─────────┘   └────┬─────┘              │  │   ├──────────────┤
-      │               │   │                      │ proxy              │  │   │    Spaces     │
-      │               │   │          ┌───────────┼───────────┐        │  │   │  (TF State)   │
-      │               │   │          │           ▼           │        │  │   ├──────────────┤
-      │               │   │          │  Controller API x8    │        │  │   │   DO DNS      │
-      │               │   │          │  (FastAPI) + Daemon   │        │  │   │ infodays.net  │
-      │               │   │          └───────────┬───────────┘        │  │   ├──────────────┤
-      │               │   │                      │ scale 0↔1          │  │   │  Terraform    │
-      │               │   │  ┌───────────────────▼───────────────┐    │  │   │  IaC Provider │
-      │  NodePort     │   │  │   challenges namespace (isolated) │    │  │   └──────────────┘
-      └──────────────▶│   │  │  ┌─────┐ ┌─────┐ ┌──────┐ ┌────┐│    │  │
-                      │   │  │  │ Web │ │ Pwn │ │Crypto│ │Misc││    │  │
-                      │   │  │  │:8080│ │:1337│ │:8080 │ │:4444│    │  │
-                      │   │  │  └─────┘ └─────┘ └──────┘ └────┘│    │  │
-                      │   │  │  🛡 Default-Deny Network Policies │    │  │
-                      │   │  └───────────────────────────────────┘    │  │
-                      │   │                                           │  │
-                      │   │  ProxySQL ──▶ MySQL 8 (Primary+Replica)  │  │
-                      │   │  (R/W split)   Redis 7 (AOF)             │  │
-                      │   │                                           │  │
-                      │   │  ┌─ monitoring ─────────────────────────┐ │  │
-                      │   │  │ Alloy · Loki · Events · Hubble      │ │  │
-                      │   │  └──────────────────────────────────────┘ │  │
-                      │   └───────────────────────────────────────────┘  │
-                      └──────────────────────────────────────────────────┘
-```
+<p align="center">
+  <sub>Editable source: <a href="docs/architecture.drawio"><code>docs/architecture.drawio</code></a> — open in <a href="https://app.diagrams.net/">draw.io</a></sub>
+</p>
 
 ### Key Components
 
